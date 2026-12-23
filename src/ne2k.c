@@ -427,8 +427,8 @@ int queuersrv(queue_t *q)
         ctl_blk->b_wptr = ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 2*6;
         linkb(ctl_blk, blk);
         putnext(q, ctl_blk);
-        return 0;
     }
+    return 0;
 }
 
 /**
