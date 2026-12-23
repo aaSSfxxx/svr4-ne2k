@@ -23,6 +23,8 @@ struct ne2k_device {
 struct ne2k_handle {
 	struct ne2k_device *dev;
 	queue_t *queue;
+	unsigned short sap;
+	unsigned long state;
 };
 
 #endif

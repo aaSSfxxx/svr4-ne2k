@@ -94,6 +94,7 @@ static char* hexchrs[] = {
     "9","a","b","c","d","e","f"
 };
 
+static unchar broadcast_addr[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
 /* STREAMS queue definition */
 static struct module_info minfo[DRVR_INFO_SZ] = {
@@ -202,6 +203,7 @@ void ne2kinit() {
     }
 }
 
+static
 void read_packet(struct ne2k_device *dev, int len) {
     mblk_t *mb;
     int iobase, i, count;
@@ -242,6 +244,7 @@ void read_packet(struct ne2k_device *dev, int len) {
     }
 }
 
+static
 void handle_rx_pkt(struct ne2k_device *dev) {
     unsigned int iobase, len, boundary;
     unsigned char curpage, rsr, next, flag;
@@ -287,7 +290,7 @@ void ne2kintr(int irq)
 {
     struct ne2k_device *dev;
     unsigned char c;
-    printf("ne2k: Interrupt received for IRQ %d\n", irq);
+
     /* Find the device given the IRQ number */
     dev = find_device(irq);
     if(!dev || !dev->is_valid) {
@@ -295,17 +298,13 @@ void ne2kintr(int irq)
         return;
     }
     /* Switch to page 0 */
-    outb(dev->io_base, CMD_PAGE0 | CMD_RREAD);
+    outb(dev->io_base, CMD_PAGE0 | CMD_START | CMD_NODMA);
 
     /* Read the interrupt status register */
     c = inb(dev->io_base + ISR);
     outb(dev->io_base + ISR, 0xff);
-    switch(c & 0xf) {
-    case INTR_RX:
+    if(c & INTR_RX) {
         handle_rx_pkt(dev);
-        break;
-    default:
-        DBGPRINT(("ne2k: interrupted, status reg %x\n", c));
     }
 }
 
@@ -367,7 +366,8 @@ struct cred *credp;
 
     handles[d_dev->fhandle_idx + devminor].dev = d_dev;
     handles[d_dev->fhandle_idx + devminor].queue = q;
-
+    handles[d_dev->fhandle_idx + devminor].state = DL_UNBOUND;
+    handles[d_dev->fhandle_idx + devminor].sap = 0;
     splx(oldlevel);
     *dev = makedevice(devmajor, devminor);
     return 0;
@@ -379,7 +379,7 @@ int queueclose(queue_t *q)
     struct ne2k_handle *handle;
     int i;
 
-    DBGPRINT(("ne2k: closing driver\n"));
+    DBGPRINT(("ne2k: closing handle\n"));
     handle = (struct ne2k_handle*)q->q_ptr;
     handle->queue = NULL;
     q->q_ptr = NULL;
@@ -423,13 +423,78 @@ int queuersrv(queue_t *q)
         dlp->unitdata_ind.dl_src_addr_offset = DL_UNITDATA_IND_SIZE + 6;
         bcopy(blk->b_rptr, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE, 6);
         bcopy(blk->b_rptr + 6, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 6, 6);
+        blk->b_rptr += 12;
         ctl_blk->b_wptr = ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 2*6;
-        linkb(ctl_blk, blk);	
-        putnext(q, ctl_blk);	
+        linkb(ctl_blk, blk);
+        putnext(q, ctl_blk);
+        return 0;
     }
 }
 
-int process_proto(queue_t *q, mblk_t *blk)
+/**
+ * Processes a DLPI information request (DL_INFO_REQ)
+ */
+static 
+void process_info_req(queue_t *q, mblk_t *blk)
+{
+    struct ne2k_handle *handle;
+    dl_info_ack_t *dlp;
+    struct ne2k_device *dev;
+    mblk_t *ctl_blk;
+    size_t size = sizeof(dl_info_ack_t) + 8 + 6; /* Struct + DLSAP(8) + Brdcst(6) */
+    unsigned short sap_net;
+
+    handle = (struct ne2k_handle*)q->q_ptr;
+    dev = handle->dev;
+
+    ctl_blk = allocb(size, BPRI_MED);
+    if(!ctl_blk) {
+        cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+        return;
+    }
+    ctl_blk->b_datap->db_type = M_PCPROTO;
+    dlp = (dl_info_ack_t*)ctl_blk->b_rptr;
+    
+    /* Initialize the DL_INFO_ACK primitive */
+    ctl_blk->b_datap->db_type = M_PCPROTO;
+    bzero(ctl_blk->b_rptr, size);
+
+    dlp = (dl_info_ack_t *)ctl_blk->b_rptr;
+    dlp->dl_primitive = DL_INFO_ACK;
+    dlp->dl_max_sdu = 1500;
+    dlp->dl_min_sdu = 46;
+    dlp->dl_addr_length = 8;
+    dlp->dl_mac_type = DL_ETHER;
+    dlp->dl_current_state = handle->state;
+    dlp->dl_sap_length = -2;
+    dlp->dl_service_mode = DL_CLDLS;
+    dlp->dl_provider_style = DL_STYLE1;
+    dlp->dl_version = DL_VERSION_2;
+
+    /* Increment b_wptr to the end of the dl_info_ack_t structure */
+    ctl_blk->b_wptr += sizeof(dl_info_ack_t);
+
+    /* Add the DLSAP address (6 octets MAC + 2 octets SAP) to the current position of b_wptr */
+    dlp->dl_addr_offset = ctl_blk->b_wptr - ctl_blk->b_rptr;
+    bcopy(handle->dev->mac_addr, ctl_blk->b_wptr, 6);
+    ctl_blk->b_wptr += 6;
+
+    /* If we are in the idle state, we add the SAP */
+    bcopy(&sap_net, ctl_blk->b_wptr, 2);
+    *ctl_blk->b_wptr = (handle->sap >> 8) & 0xff;
+    *(ctl_blk->b_wptr + 1) = handle->sap & 0xff;
+    ctl_blk->b_wptr += 2;
+
+    /* Add the broadcast address (6 octets) to the end */
+    dlp->dl_brdcst_addr_offset = ctl_blk->b_wptr - ctl_blk->b_rptr;
+    dlp->dl_brdcst_addr_length = 6;
+    bcopy(broadcast_addr, ctl_blk->b_wptr, 6);
+    ctl_blk->b_wptr += 6;
+
+    qreply(q, ctl_blk);
+}
+
+static int process_proto(queue_t *q, mblk_t *blk)
 {
     union DL_primitives *dlp;
 
@@ -442,7 +507,7 @@ int process_proto(queue_t *q, mblk_t *blk)
             printf("DL_UNITDATA_REQ asked\n");
             break;
         case DL_INFO_REQ:
-            printf("DL_INFO_REQ asked\n");
+            process_info_req(q, blk);
             break;
         default:
             printf("Unknown code %d asked\n", dlp->dl_primitive);
@@ -459,13 +524,18 @@ int queuewsrv(queue_t *q)
         switch(blk->b_datap->db_type) {
             case M_PROTO:
             case M_PCPROTO:
-                ret = process_proto(q, blk);
+                process_proto(q, blk);
                 break;
             case M_IOCTL:
                 printf("ne2k: M_IOCTL received\n");
-                break;
+            default:
+                blk->b_datap->db_type = M_IOCNAK;
+                qreply(q, blk);
+                return;
         }
     }
+    freemsg(blk);
+    return 0;
 }
 
 queuewput(q, mp)
