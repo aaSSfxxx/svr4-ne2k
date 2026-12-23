@@ -90,8 +90,8 @@ int ne2kdevflag = D_NEW;
 #define MAXPKT	1500
 
 static char* hexchrs[] = {
-	"0","1","2","3","4","5","6","7","8",
-	"9","a","b","c","d","e","f"
+    "0","1","2","3","4","5","6","7","8",
+    "9","a","b","c","d","e","f"
 };
 
 
@@ -105,212 +105,212 @@ static struct module_info minfo[DRVR_INFO_SZ] = {
 int queueopen(), queueclose(), queuewput(), queuewsrv(), queuersrv();
 
 static struct qinit read_queue = {
-	NULL, queuersrv, queueopen, queueclose, NULL, &minfo[IQP_RQ], NULL,
+    NULL, queuersrv, queueopen, queueclose, NULL, &minfo[IQP_RQ], NULL,
 };
 
 static struct qinit write_queue = {
-	queuewput, queuewsrv, NULL, NULL, NULL, &minfo[IQP_WQ], NULL,
+    queuewput, queuewsrv, NULL, NULL, NULL, &minfo[IQP_WQ], NULL,
 };
 
 struct streamtab ne2kinfo = { &read_queue, &write_queue, NULL, NULL };
 
 static struct ne2k_device *find_device(int irq)
 {
-	int i;
-	for(i = 0; i < num_devs; i++) {
-		if(devs[i].irq == irq) {
-			return devs + i;
-		}
-	}
-	return (void*)0;
+    int i;
+    for(i = 0; i < num_devs; i++) {
+        if(devs[i].irq == irq) {
+            return devs + i;
+        }
+    }
+    return (void*)0;
 }
 
 static void print_macaddr(unsigned char s[])
 {
-	int i;
-	for(i = 0; i < 6; i++) {
-		printf("%s%s%s", hexchrs[s[2*i] >> 4 & 0xf], hexchrs[s[2*i] & 0xf],
-			 (i != 5) ? ":" : "");
-	}
-	printf("\n");
+    int i;
+    for(i = 0; i < 6; i++) {
+        printf("%s%s%s", hexchrs[s[2*i] >> 4 & 0xf], hexchrs[s[2*i] & 0xf],
+             (i != 5) ? ":" : "");
+    }
+    printf("\n");
 }
 
 void ne2kinit() {
-	int i, j;
-	int iobase;
-	unsigned char prom[32];
+    int i, j;
+    int iobase;
+    unsigned char prom[32];
 
-	for(i = 0; i < num_devs; i++) {
-		DBGPRINT(("ne2k: Device configured at irq %d io %x, major %d\n", 
-			devs[i].irq, devs[i].io_base, devs[i].devmajor));
-		iobase = devs[i].io_base;
-	
-		/* Perform a card reset */
-		outb(iobase+RESET, inb(iobase+RESET));
-		while((inb(iobase+ISR) & 0x80) == 0);
+    for(i = 0; i < num_devs; i++) {
+        DBGPRINT(("ne2k: Device configured at irq %d io %x, major %d\n", 
+            devs[i].irq, devs[i].io_base, devs[i].devmajor));
+        iobase = devs[i].io_base;
+    
+        /* Perform a card reset */
+        outb(iobase+RESET, inb(iobase+RESET));
+        while((inb(iobase+ISR) & 0x80) == 0);
 
-		/* Mask interrupts */
-		outb(iobase+ISR, 0xff);
+        /* Mask interrupts */
+        outb(iobase+ISR, 0xff);
 
-		/* Stop the card and configure read address buffer and size */
-		outb(iobase, CMD_PAGE0 | CMD_STOP | CMD_NODMA);
-		outb(iobase+DCR, 0x58);
-		outb(iobase+RSARHI, 0);
-		outb(iobase+RSARLO, 0);
-		outb(iobase+RCNTHI, 0);
-		outb(iobase+RCNTLO, 32);
+        /* Stop the card and configure read address buffer and size */
+        outb(iobase, CMD_PAGE0 | CMD_STOP | CMD_NODMA);
+        outb(iobase+DCR, 0x58);
+        outb(iobase+RSARHI, 0);
+        outb(iobase+RSARLO, 0);
+        outb(iobase+RCNTHI, 0);
+        outb(iobase+RCNTLO, 32);
 
-		/* Start again the card and read the EEPROM data */
-		outb(iobase, CMD_PAGE0 | CMD_START | CMD_RREAD | CMD_NODMA);
-		for(j = 0; j < 32; j++) {
-			prom[j] = inb(iobase+0x10);
-		}
-		if(prom[28] != 0x57 || prom[30] != 0x57) {
-			cmn_err(CE_WARN, "ne2k: Invalid NE2000 I/O address");
-			devs[i].is_valid = 0;
-			continue;
-		}
-		devs[i].is_valid = 1;
-		devs[i].fhandle_idx = i * devs[i].n_minors;
-		printf("ne2k: card MAC address is ");
-		print_macaddr(prom); 
-	
-		/* Set ring buffer page offsets */
-		devs[i].curpage = RBUF_STARTPG + 1;
-		outb(iobase+STARTPG, RBUF_STARTPG);
-		outb(iobase+BNDRY, RBUF_STARTPG);
-		outb(iobase+ENDPG, RBUF_ENDPG);
+        /* Start again the card and read the EEPROM data */
+        outb(iobase, CMD_PAGE0 | CMD_START | CMD_RREAD | CMD_NODMA);
+        for(j = 0; j < 32; j++) {
+            prom[j] = inb(iobase+0x10);
+        }
+        if(prom[28] != 0x57 || prom[30] != 0x57) {
+            cmn_err(CE_WARN, "ne2k: Invalid NE2000 I/O address");
+            devs[i].is_valid = 0;
+            continue;
+        }
+        devs[i].is_valid = 1;
+        devs[i].fhandle_idx = i * devs[i].n_minors;
+        printf("ne2k: card MAC address is ");
+        print_macaddr(prom); 
+    
+        /* Set ring buffer page offsets */
+        devs[i].curpage = RBUF_STARTPG + 1;
+        outb(iobase+STARTPG, RBUF_STARTPG);
+        outb(iobase+BNDRY, RBUF_STARTPG);
+        outb(iobase+ENDPG, RBUF_ENDPG);
 
-		/* Configure TX and RX parameters */
-		outb(iobase+RXCR, 0x6);
-		outb(iobase+TXCR, 4);
+        /* Configure TX and RX parameters */
+        outb(iobase+RXCR, 0x6);
+        outb(iobase+TXCR, 4);
 
-		/* Configure interrupt mask */
-		outb(iobase+IMR, 0x1f);
-		/* Switch to page 1 and write MAC address */
-		outb(iobase, CMD_PAGE1 | CMD_STOP | CMD_NODMA);
-		for(j = 0; j < 6; j++) {
-			outb(iobase + PAGE1_PHYS + j, prom[2*j]);
-			devs[i].mac_addr[j] = prom[2*j];
-		}
-		for(j = 0; j < 6; j++) {
-			outb(iobase + PAGE1_MULT + j, 0xff);
-		}
-	
-		outb(iobase + PAGE1_CURPAG, devs[i].curpage);
+        /* Configure interrupt mask */
+        outb(iobase+IMR, 0x1f);
+        /* Switch to page 1 and write MAC address */
+        outb(iobase, CMD_PAGE1 | CMD_STOP | CMD_NODMA);
+        for(j = 0; j < 6; j++) {
+            outb(iobase + PAGE1_PHYS + j, prom[2*j]);
+            devs[i].mac_addr[j] = prom[2*j];
+        }
+        for(j = 0; j < 6; j++) {
+            outb(iobase + PAGE1_MULT + j, 0xff);
+        }
+    
+        outb(iobase + PAGE1_CURPAG, devs[i].curpage);
 
-		/* Switch to page 0 and configure parameters */
-		outb(iobase, CMD_START | CMD_PAGE0 | CMD_NODMA);
+        /* Switch to page 0 and configure parameters */
+        outb(iobase, CMD_START | CMD_PAGE0 | CMD_NODMA);
 
-	}
+    }
 }
 
 void read_packet(struct ne2k_device *dev, int len) {
-	mblk_t *mb;
-	int iobase, i, count;
-	struct ne2k_handle *h;
-	char buf[2048];
+    mblk_t *mb;
+    int iobase, i, count;
+    struct ne2k_handle *h;
+    char buf[2048];
 
-	DBGPRINT(("Get packet of %d bytes\n", len));
-	if(len > 2048) {
-		cmn_err(CE_WARN, "Packet too big (%d bytes) received !", len);
-		return;
-	}
-	iobase = dev->io_base;
-	outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
-	outb(iobase + RSARHI, dev->curpage);
-	outb(iobase + RSARLO, 4);
-	outb(iobase + RCNTHI, len >> 8);
-	outb(iobase + RCNTLO, len & 0xff);
-	outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA | CMD_RREAD);
-	for(i = 0; i < len; i++) {
-		buf[i] = inb(iobase + 0x10);
-	}
-	count = 0;
-	for(i = 0; i < dev->n_minors; i++) {
-		h = &handles[dev->fhandle_idx + i];
-		if(h->queue == NULL) continue;
-		DBGPRINT(("ne2k: Found queue at index %d\n", i));
-		
-		mb = allocb(len, BPRI_MED);
-		if(mb == NULL) {
-			cmn_err(CE_WARN, "ne2k: Not enough memory to allocate transmit buffer");
-			return;
-		}
-		bcopy(buf, mb->b_wptr, len);
-		mb->b_wptr += len;
-		/* Enque the message to be processed by the service queue */	
-		putq(h->queue, mb);
-		count++;
-	}
+    DBGPRINT(("Get packet of %d bytes\n", len));
+    if(len > 2048) {
+        cmn_err(CE_WARN, "Packet too big (%d bytes) received !", len);
+        return;
+    }
+    iobase = dev->io_base;
+    outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
+    outb(iobase + RSARHI, dev->curpage);
+    outb(iobase + RSARLO, 4);
+    outb(iobase + RCNTHI, len >> 8);
+    outb(iobase + RCNTLO, len & 0xff);
+    outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA | CMD_RREAD);
+    for(i = 0; i < len; i++) {
+        buf[i] = inb(iobase + 0x10);
+    }
+    count = 0;
+    for(i = 0; i < dev->n_minors; i++) {
+        h = &handles[dev->fhandle_idx + i];
+        if(h->queue == NULL) continue;
+        DBGPRINT(("ne2k: Found queue at index %d\n", i));
+        
+        mb = allocb(len, BPRI_MED);
+        if(mb == NULL) {
+            cmn_err(CE_WARN, "ne2k: Not enough memory to allocate transmit buffer");
+            return;
+        }
+        bcopy(buf, mb->b_wptr, len);
+        mb->b_wptr += len;
+        /* Enque the message to be processed by the service queue */	
+        putq(h->queue, mb);
+        count++;
+    }
 }
 
 void handle_rx_pkt(struct ne2k_device *dev) {
-	unsigned int iobase, len, boundary;
-	unsigned char curpage, rsr, next, flag;
+    unsigned int iobase, len, boundary;
+    unsigned char curpage, rsr, next, flag;
 
-	iobase = dev->io_base;
-	/* Read current page from buffer ring */
-	outb(iobase, CMD_PAGE1 | CMD_START | CMD_NODMA);
-	curpage = inb(iobase + PAGE1_CURPAG);
+    iobase = dev->io_base;
+    /* Read current page from buffer ring */
+    outb(iobase, CMD_PAGE1 | CMD_START | CMD_NODMA);
+    curpage = inb(iobase + PAGE1_CURPAG);
 
-	while(dev->curpage != curpage) {
-		/* Return to page 0 and read data from buffer ring */
-		outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
-		outb(iobase + RSARHI, dev->curpage);
-		outb(iobase + RSARLO, 0);
-		outb(iobase + RCNTHI, 0);
-		outb(iobase + RCNTLO, 4);
-		outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA | CMD_RREAD);
-		rsr = inb(iobase + 0x10);
-		next = inb(iobase + 0x10);
-		len = inb(iobase + 0x10) + (inb(iobase + 0x10) << 8);
-		DBGPRINT(("ne2k: rsr = %x cur = %d next = %d len = %d, "
-			"boundary = %d, thiscur = %d\n",
-			rsr, curpage, next, len-4, inb(iobase + BNDRY),
-			dev->curpage));
-		if(next == 0xff) {
-			cmn_err(CE_WARN, "ne2k: Invalid next ! Marking card invalid\n");
-			dev->is_valid = 0;
-			break;
-		}
-		read_packet(dev, len - 4);
-		dev->curpage = next;
-	
-		/* Read current page from buffer ring */
-		outb(iobase, CMD_PAGE1 | CMD_START | CMD_NODMA);
-		curpage = inb(iobase + PAGE1_CURPAG);
-	}
-	/* Compute new boundary and cur page */
-	boundary = dev->curpage;
-	outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
-	outb(iobase + BNDRY, boundary);
+    while(dev->curpage != curpage) {
+        /* Return to page 0 and read data from buffer ring */
+        outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
+        outb(iobase + RSARHI, dev->curpage);
+        outb(iobase + RSARLO, 0);
+        outb(iobase + RCNTHI, 0);
+        outb(iobase + RCNTLO, 4);
+        outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA | CMD_RREAD);
+        rsr = inb(iobase + 0x10);
+        next = inb(iobase + 0x10);
+        len = inb(iobase + 0x10) + (inb(iobase + 0x10) << 8);
+        DBGPRINT(("ne2k: rsr = %x cur = %d next = %d len = %d, "
+            "boundary = %d, thiscur = %d\n",
+            rsr, curpage, next, len-4, inb(iobase + BNDRY),
+            dev->curpage));
+        if(next == 0xff) {
+            cmn_err(CE_WARN, "ne2k: Invalid next ! Marking card invalid\n");
+            dev->is_valid = 0;
+            break;
+        }
+        read_packet(dev, len - 4);
+        dev->curpage = next;
+    
+        /* Read current page from buffer ring */
+        outb(iobase, CMD_PAGE1 | CMD_START | CMD_NODMA);
+        curpage = inb(iobase + PAGE1_CURPAG);
+    }
+    /* Compute new boundary and cur page */
+    boundary = dev->curpage;
+    outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
+    outb(iobase + BNDRY, boundary);
 }
 
 void ne2kintr(int irq)
 {
-	struct ne2k_device *dev;
-	unsigned char c;
+    struct ne2k_device *dev;
+    unsigned char c;
 
-	/* Find the device given the IRQ number */
-	dev = find_device(irq);
-	if(!dev || !dev->is_valid) {
-		cmn_err(CE_WARN, "ne2k: Invalid device for IRQ %d", irq);
-		return;
-	}
-	/* Switch to page 0 */
-	outb(dev->io_base, CMD_PAGE0 | CMD_RREAD);
+    /* Find the device given the IRQ number */
+    dev = find_device(irq);
+    if(!dev || !dev->is_valid) {
+        cmn_err(CE_WARN, "ne2k: Invalid device for IRQ %d", irq);
+        return;
+    }
+    /* Switch to page 0 */
+    outb(dev->io_base, CMD_PAGE0 | CMD_RREAD);
 
-	/* Read the interrupt status register */
-	c = inb(dev->io_base + ISR);
-	outb(dev->io_base + ISR, 0xff);
-	switch(c & 0xf) {
-	case INTR_RX:
-		handle_rx_pkt(dev);
-		break;
-	default:
-		DBGPRINT(("ne2k: interrupted, status reg %x\n", c));
-	}
+    /* Read the interrupt status register */
+    c = inb(dev->io_base + ISR);
+    outb(dev->io_base + ISR, 0xff);
+    switch(c & 0xf) {
+    case INTR_RX:
+        handle_rx_pkt(dev);
+        break;
+    default:
+        DBGPRINT(("ne2k: interrupted, status reg %x\n", c));
+    }
 }
 
 /* Called by STREAMS to open a new device for the board */
@@ -321,183 +321,183 @@ dev_t *dev;
 int flag, sflag;
 struct cred *credp;
 {
-	major_t devmajor;
-	minor_t devminor;
-	int i, oldlevel;
-	struct ne2k_device *d_dev;
+    major_t devmajor;
+    minor_t devminor;
+    int i, oldlevel;
+    struct ne2k_device *d_dev;
 
-	/* Get major number for opened device and check it belongs to our
-	   driver */
-	DBGPRINT(("queueopen(%x %x %x %x %x) called\n", q, dev, flag, sflag, credp));
-	devmajor = getemajor(*dev);
-	d_dev = NULL;
-	for(i = 0; i < num_devs; i++) {
-		if(devs[i].devmajor == devmajor) {
-			d_dev = devs + i;
-			break;
-		}	
-	}
+    /* Get major number for opened device and check it belongs to our
+       driver */
+    DBGPRINT(("queueopen(%x %x %x %x %x) called\n", q, dev, flag, sflag, credp));
+    devmajor = getemajor(*dev);
+    d_dev = NULL;
+    for(i = 0; i < num_devs; i++) {
+        if(devs[i].devmajor == devmajor) {
+            d_dev = devs + i;
+            break;
+        }	
+    }
 
-	if(d_dev == NULL) {
-		cmn_err(CE_WARN, "ne2k: trying to open major that doesn't exist");
-		return ECHRNG;
-	}
+    if(d_dev == NULL) {
+        cmn_err(CE_WARN, "ne2k: trying to open major that doesn't exist");
+        return ECHRNG;
+    }
 
-	/* Disable interrupts to open the device */
-	oldlevel = splstr();
+    /* Disable interrupts to open the device */
+    oldlevel = splstr();
 
-	if(sflag & CLONEOPEN) {
-		for(devminor = 0; devminor < d_dev->n_minors; devminor++) {
-			if(handles[d_dev->fhandle_idx + devminor].queue == NULL) {
-				break;	
-			}
-		}
-	}
-	else {
-		devminor = geteminor(*dev);
-	}
+    if(sflag & CLONEOPEN) {
+        for(devminor = 0; devminor < d_dev->n_minors; devminor++) {
+            if(handles[d_dev->fhandle_idx + devminor].queue == NULL) {
+                break;	
+            }
+        }
+    }
+    else {
+        devminor = geteminor(*dev);
+    }
 
-	/* If the queue is already opened, return the device */
-	if(q->q_ptr) {
-		DBGPRINT(("Queue already opened\n"));
-		*dev = makedevice(devmajor, devminor);
-		splx(oldlevel);
-		return 0;
-	}
+    /* If the queue is already opened, return the device */
+    if(q->q_ptr) {
+        DBGPRINT(("Queue already opened\n"));
+        *dev = makedevice(devmajor, devminor);
+        splx(oldlevel);
+        return 0;
+    }
 
-	/* Save current handle information into queue information */
-	q->q_ptr = &handles[d_dev->fhandle_idx + devminor];
-	WR(q)->q_ptr = q->q_ptr;
+    /* Save current handle information into queue information */
+    q->q_ptr = &handles[d_dev->fhandle_idx + devminor];
+    WR(q)->q_ptr = q->q_ptr;
 
-	handles[d_dev->fhandle_idx + devminor].dev = d_dev;
-	handles[d_dev->fhandle_idx + devminor].queue = q;
+    handles[d_dev->fhandle_idx + devminor].dev = d_dev;
+    handles[d_dev->fhandle_idx + devminor].queue = q;
 
-	splx(oldlevel);
-	*dev = makedevice(devmajor, devminor);
-	return 0;
+    splx(oldlevel);
+    *dev = makedevice(devmajor, devminor);
+    return 0;
 }
 
 /* Closes a handle */
 int queueclose(queue_t *q)
 {
-	struct ne2k_handle *handle;
-	int i;
+    struct ne2k_handle *handle;
+    int i;
 
-	DBGPRINT(("ne2k: closing driver\n"));
-	handle = (struct ne2k_handle*)q->q_ptr;
-	handle->queue = NULL;
-	q->q_ptr = NULL;
-	return 0;
+    DBGPRINT(("ne2k: closing driver\n"));
+    handle = (struct ne2k_handle*)q->q_ptr;
+    handle->queue = NULL;
+    q->q_ptr = NULL;
+    return 0;
 }
 
 int queuersrv(queue_t *q)
 {
-	mblk_t *blk, *ctl_blk;
-	register union DL_primitives *dlp;
+    mblk_t *blk, *ctl_blk;
+    register union DL_primitives *dlp;
 
-	DBGPRINT(("Read service queue called\n"));
+    DBGPRINT(("Read service queue called\n"));
 
-	/* Process enqued messages we got from the network card from the interrupt
-	 * We need to add a LLC control message in order for the packet to be
-	 * processed by the upper IP layer */
-	while((blk = getq(q)) != NULL) {
-		/* Check if we can put the message on the next queue */
-		if (mp->b_datap->db_type < QPCTL && !canput(q->q_next)) {
-				putbq(q, mp);   /* Put back on queue and trigger back-enabling */
-				return 0;
+    /* Process enqued messages we got from the network card from the interrupt
+     * We need to add a LLC control message in order for the packet to be
+     * processed by the upper IP layer */
+    while((blk = getq(q)) != NULL) {
+        /* Check if we can put the message on the next queue */
+        if (mp->b_datap->db_type < QPCTL && !canput(q->q_next)) {
+            putbq(q, mp);   /* Put back on queue and trigger back-enabling */
+            return 0;
         }
 
-		ctl_blk = allocb(DL_UNITDATA_IND_SIZE + 2*6, BPRI_MED);
-		if(!ctl_blk) {
-			cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
-			continue;
-		}
-		ctl_blk->b_datap->db_type = M_PROTO;
-		dlp = (union DL_primitives*)ctl_blk->b_rptr;
-		
-		/*  Create a DL_UNITDATA_IND message, with control part containing the
-		*  source and destination MAC addresses. IP stack does not seem to
-		*  make use of it in SVR4 sources but control message seems to be
-		*  required anyways 
-		*/	
-		dlp->unitdata_ind.dl_primitive = DL_UNITDATA_IND;
-		dlp->unitdata_ind.dl_dest_addr_length = 6;
-		dlp->unitdata_ind.dl_src_addr_length = 6;
-		dlp->unitdata_ind.dl_dest_addr_offset = DL_UNITDATA_IND_SIZE;
-		dlp->unitdata_ind.dl_src_addr_offset = DL_UNITDATA_IND_SIZE + 6;
-		bcopy(blk->b_rptr, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE, 6);
-		bcopy(blk->b_rptr + 6, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 6, 6);
-		ctl_blk->b_wptr = ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 2*6;
-		linkb(ctl_blk, blk);	
-		putnext(q, ctl_blk);	
-	}
+        ctl_blk = allocb(DL_UNITDATA_IND_SIZE + 2*6, BPRI_MED);
+        if(!ctl_blk) {
+            cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+            continue;
+        }
+        ctl_blk->b_datap->db_type = M_PROTO;
+        dlp = (union DL_primitives*)ctl_blk->b_rptr;
+        
+        /*  Create a DL_UNITDATA_IND message, with control part containing the
+         *  source and destination MAC addresses. IP stack does not seem to
+         *  make use of it in SVR4 sources but control message seems to be
+         *  required anyways 
+         */	
+        dlp->unitdata_ind.dl_primitive = DL_UNITDATA_IND;
+        dlp->unitdata_ind.dl_dest_addr_length = 6;
+        dlp->unitdata_ind.dl_src_addr_length = 6;
+        dlp->unitdata_ind.dl_dest_addr_offset = DL_UNITDATA_IND_SIZE;
+        dlp->unitdata_ind.dl_src_addr_offset = DL_UNITDATA_IND_SIZE + 6;
+        bcopy(blk->b_rptr, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE, 6);
+        bcopy(blk->b_rptr + 6, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 6, 6);
+        ctl_blk->b_wptr = ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 2*6;
+        linkb(ctl_blk, blk);	
+        putnext(q, ctl_blk);	
+    }
 }
 
 int process_proto(queue_t *q, mblk_t *blk)
 {
-	union DL_primitives *dlp;
+    union DL_primitives *dlp;
 
-	dlp = (union DL_primitives*)blk->b_rptr;
-	switch(dlp->dl_primitive) {
-		case DL_BIND_REQ:
-			printf("DL_BIND_REQ asked\n");
-			break;
-		case DL_UNITDATA_REQ:
-			printf("DL_UNITDATA_REQ asked\n");
-			break;
-		case DL_INFO_REQ:
-			printf("DL_INFO_REQ asked\n");
-			break;
-		default:
-			printf("Unknown code %d asked\n", dlp->dl_primitive);
-	}
+    dlp = (union DL_primitives*)blk->b_rptr;
+    switch(dlp->dl_primitive) {
+        case DL_BIND_REQ:
+            printf("DL_BIND_REQ asked\n");
+            break;
+        case DL_UNITDATA_REQ:
+            printf("DL_UNITDATA_REQ asked\n");
+            break;
+        case DL_INFO_REQ:
+            printf("DL_INFO_REQ asked\n");
+            break;
+        default:
+            printf("Unknown code %d asked\n", dlp->dl_primitive);
+    }
 }
 
 int queuewsrv(queue_t *q)
 {
-	register struct ne2k_device *dev;
-	mblk_t *blk;
-	int ret;
+    register struct ne2k_device *dev;
+    mblk_t *blk;
+    int ret;
 
-	while((blk = getq(q)) != NULL) {
-		switch(blk->b_datap->db_type) {
-			case M_PROTO:
-			case M_PCPROTO:
-				ret = process_proto(q, blk);
-				break;
-			case M_IOCTL:
-				printf("ne2k: M_IOCTL received\n");
-				break;
-		}
-	}
+    while((blk = getq(q)) != NULL) {
+        switch(blk->b_datap->db_type) {
+            case M_PROTO:
+            case M_PCPROTO:
+                ret = process_proto(q, blk);
+                break;
+            case M_IOCTL:
+                printf("ne2k: M_IOCTL received\n");
+                break;
+        }
+    }
 }
 
 queuewput(q, mp)
 queue_t *q;
 mblk_t *mp;
 {
-	switch(mp->b_datap->db_type) {
-		case M_IOCTL:
-		case M_PROTO:
-		case M_PCPROTO:
-			/* Enqueue IOCTL and PROTO messages to be processed by write 
-			 * service queue */
-			putq(q, mp);
-			break;
-		case M_FLUSH:
-			if(*mp->b_rptr & FLUSHW) {
-				flushq(q, FLUSHDATA);
-				*mp->b_rptr &= ~FLUSHW;
-			}
-			if(*mp->b_rptr & FLUSHR) {
-				flushq(RD(q), FLUSHDATA);
-				qreply(q, mp);
-			}
-			else {
-				freemsg(mp);
-			}
-			break;
-		default:
-			printf("ne2k: Unknown message %d", mp->b_datap->db_type);
-	}
+    switch(mp->b_datap->db_type) {
+        case M_IOCTL:
+        case M_PROTO:
+        case M_PCPROTO:
+            /* Enqueue IOCTL and PROTO messages to be processed by write 
+             * service queue */
+            putq(q, mp);
+            break;
+        case M_FLUSH:
+            if(*mp->b_rptr & FLUSHW) {
+                flushq(q, FLUSHDATA);
+                *mp->b_rptr &= ~FLUSHW;
+            }
+            if(*mp->b_rptr & FLUSHR) {
+                flushq(RD(q), FLUSHDATA);
+                qreply(q, mp);
+            }
+            else {
+                freemsg(mp);
+            }
+            break;
+        default:
+            printf("ne2k: Unknown message %d", mp->b_datap->db_type);
+    }
 }
