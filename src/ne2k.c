@@ -149,9 +149,6 @@ void ne2kinit() {
         outb(iobase+RESET, inb(iobase+RESET));
         while((inb(iobase+ISR) & 0x80) == 0);
 
-        /* Mask interrupts */
-        outb(iobase+ISR, 0xff);
-
         /* Stop the card and configure read address buffer and size */
         outb(iobase, CMD_PAGE0 | CMD_STOP | CMD_NODMA);
         outb(iobase+DCR, 0x58);
@@ -183,17 +180,15 @@ void ne2kinit() {
 
         /* Configure TX and RX parameters */
         outb(iobase+RXCR, 0x6);
-        outb(iobase+TXCR, 4);
+        outb(iobase+TXCR, 0);
 
-        /* Configure interrupt mask */
-        outb(iobase+IMR, 0x1f);
         /* Switch to page 1 and write MAC address */
         outb(iobase, CMD_PAGE1 | CMD_STOP | CMD_NODMA);
         for(j = 0; j < 6; j++) {
             outb(iobase + PAGE1_PHYS + j, prom[2*j]);
             devs[i].mac_addr[j] = prom[2*j];
         }
-        for(j = 0; j < 6; j++) {
+        for(j = 0; j < 8; j++) {
             outb(iobase + PAGE1_MULT + j, 0xff);
         }
     
@@ -201,7 +196,9 @@ void ne2kinit() {
 
         /* Switch to page 0 and configure parameters */
         outb(iobase, CMD_START | CMD_PAGE0 | CMD_NODMA);
-
+        /* Mask interrupts */
+        outb(iobase+ISR, 0xff);
+        outb(iobase+IMR, 0x1f);
     }
 }
 
@@ -248,7 +245,6 @@ void read_packet(struct ne2k_device *dev, int len) {
 void handle_rx_pkt(struct ne2k_device *dev) {
     unsigned int iobase, len, boundary;
     unsigned char curpage, rsr, next, flag;
-
     iobase = dev->io_base;
     /* Read current page from buffer ring */
     outb(iobase, CMD_PAGE1 | CMD_START | CMD_NODMA);
@@ -291,7 +287,7 @@ void ne2kintr(int irq)
 {
     struct ne2k_device *dev;
     unsigned char c;
-
+    printf("ne2k: Interrupt received for IRQ %d\n", irq);
     /* Find the device given the IRQ number */
     dev = find_device(irq);
     if(!dev || !dev->is_valid) {
@@ -402,8 +398,8 @@ int queuersrv(queue_t *q)
      * processed by the upper IP layer */
     while((blk = getq(q)) != NULL) {
         /* Check if we can put the message on the next queue */
-        if (mp->b_datap->db_type < QPCTL && !canput(q->q_next)) {
-            putbq(q, mp);   /* Put back on queue and trigger back-enabling */
+        if (blk->b_datap->db_type < QPCTL && !canput(q->q_next)) {
+            putbq(q, blk);   /* Put back on queue and trigger back-enabling */
             return 0;
         }
 
