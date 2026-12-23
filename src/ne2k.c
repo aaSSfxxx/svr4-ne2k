@@ -400,8 +400,13 @@ int queuersrv(queue_t *q)
 	/* Process enqued messages we got from the network card from the interrupt
 	 * We need to add a LLC control message in order for the packet to be
 	 * processed by the upper IP layer */
-	while((blk = getq(q)) != NULL)
-		if(canput(q->q_next)) {
+	while((blk = getq(q)) != NULL) {
+		/* Check if we can put the message on the next queue */
+		if (mp->b_datap->db_type < QPCTL && !canput(q->q_next)) {
+				putbq(q, mp);   /* Put back on queue and trigger back-enabling */
+				return 0;
+        }
+
 		ctl_blk = allocb(DL_UNITDATA_IND_SIZE + 2*6, BPRI_MED);
 		if(!ctl_blk) {
 			cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
@@ -411,10 +416,10 @@ int queuersrv(queue_t *q)
 		dlp = (union DL_primitives*)ctl_blk->b_rptr;
 		
 		/*  Create a DL_UNITDATA_IND message, with control part containing the
-		 *  source and destination MAC addresses. IP stack does not seem to
-		 *  make use of it in SVR4 sources but control message seems to be
-		 *  required anyways 
-		 */	
+		*  source and destination MAC addresses. IP stack does not seem to
+		*  make use of it in SVR4 sources but control message seems to be
+		*  required anyways 
+		*/	
 		dlp->unitdata_ind.dl_primitive = DL_UNITDATA_IND;
 		dlp->unitdata_ind.dl_dest_addr_length = 6;
 		dlp->unitdata_ind.dl_src_addr_length = 6;
@@ -422,6 +427,7 @@ int queuersrv(queue_t *q)
 		dlp->unitdata_ind.dl_src_addr_offset = DL_UNITDATA_IND_SIZE + 6;
 		bcopy(blk->b_rptr, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE, 6);
 		bcopy(blk->b_rptr + 6, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 6, 6);
+		ctl_blk->b_wptr = ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 2*6;
 		linkb(ctl_blk, blk);	
 		putnext(q, ctl_blk);	
 	}
