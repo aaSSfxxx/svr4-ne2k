@@ -541,7 +541,11 @@ void process_info_req(queue_t *q, mblk_t *blk)
     dl_info_ack_t *dlp;
     struct ne2k_device *dev;
     mblk_t *ctl_blk;
+#if DLPI_VERSION_2
     size_t size = sizeof(dl_info_ack_t) + 8 + 6; /* Struct + DLSAP(8) + Brdcst(6) */
+#else
+    size_t size = sizeof(dl_info_ack_t) + 8; /* Struct + DLSAP(8) */
+#endif
     unsigned short sap_net;
 
     handle = (struct ne2k_handle*)q->q_ptr;
@@ -566,10 +570,12 @@ void process_info_req(queue_t *q, mblk_t *blk)
     dlp->dl_addr_length = 8;
     dlp->dl_mac_type = DL_ETHER;
     dlp->dl_current_state = handle->state;
-    dlp->dl_sap_length = -2;
     dlp->dl_service_mode = DL_CLDLS;
     dlp->dl_provider_style = DL_STYLE1;
+#ifdef DLPI_VERSION_2
+    dlp->dl_sap_length = -2;
     dlp->dl_version = DL_VERSION_2;
+#endif
 
     /* Increment b_wptr to the end of the dl_info_ack_t structure */
     ctl_blk->b_wptr += sizeof(dl_info_ack_t);
@@ -585,11 +591,13 @@ void process_info_req(queue_t *q, mblk_t *blk)
     *(ctl_blk->b_wptr + 1) = handle->sap & 0xff;
     ctl_blk->b_wptr += 2;
 
+#ifdef DLPI_VERSION_2
     /* Add the broadcast address (6 octets) to the end */
     dlp->dl_brdcst_addr_offset = ctl_blk->b_wptr - ctl_blk->b_rptr;
     dlp->dl_brdcst_addr_length = 6;
     bcopy(broadcast_addr, ctl_blk->b_wptr, 6);
     ctl_blk->b_wptr += 6;
+#endif
 
     qreply(q, ctl_blk);
 }
