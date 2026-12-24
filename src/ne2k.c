@@ -228,7 +228,7 @@ void read_packet(struct ne2k_device *dev, int len) {
     count = 0;
     for(i = 0; i < dev->n_minors; i++) {
         h = &handles[dev->fhandle_idx + i];
-        if(h->queue == NULL) continue;
+        if(h->queue == NULL || h->state != DL_IDLE) continue;
         DBGPRINT(("ne2k: Found queue at index %d\n", i));
         
         mb = allocb(len, BPRI_MED);
@@ -390,7 +390,10 @@ int queuersrv(queue_t *q)
 {
     mblk_t *blk, *ctl_blk;
     register union DL_primitives *dlp;
+    struct ne2k_handle *handle;
+    unsigned short sap_net;
 
+    handle = (struct ne2k_handle*)q->q_ptr;
     DBGPRINT(("Read service queue called\n"));
 
     /* Process enqued messages we got from the network card from the interrupt
@@ -403,6 +406,14 @@ int queuersrv(queue_t *q)
             return 0;
         }
 
+        if(handle->state != DL_IDLE) {
+            cmn_err(CE_WARN, "ne2k: Received packet on unbound handle");
+            continue;
+        }
+        sap_net = blk->b_rptr[12] << 8 | blk->b_rptr[13];
+        if(sap_net != handle->sap) {
+            continue;
+        }
         ctl_blk = allocb(DL_UNITDATA_IND_SIZE + 2*6, BPRI_MED);
         if(!ctl_blk) {
             cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
@@ -423,7 +434,7 @@ int queuersrv(queue_t *q)
         dlp->unitdata_ind.dl_src_addr_offset = DL_UNITDATA_IND_SIZE + 6;
         bcopy(blk->b_rptr, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE, 6);
         bcopy(blk->b_rptr + 6, ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 6, 6);
-        blk->b_rptr += 12;
+        blk->b_rptr += 14;
         ctl_blk->b_wptr = ctl_blk->b_rptr + DL_UNITDATA_IND_SIZE + 2*6;
         linkb(ctl_blk, blk);
         putnext(q, ctl_blk);
@@ -494,6 +505,65 @@ void process_info_req(queue_t *q, mblk_t *blk)
     qreply(q, ctl_blk);
 }
 
+static
+void process_dl_bind_req(queue_t *q, mblk_t *blk)
+{
+    struct ne2k_handle *handle;
+    union DL_primitives *dlp;
+    mblk_t *ctl_blk;
+
+    handle = (struct ne2k_handle*)q->q_ptr;
+    dlp = (union DL_primitives*)blk->b_rptr;
+
+    /* Check if the SAP is valid */
+    if(
+      dlp->bind_req.dl_sap != 0x0800
+      && dlp->bind_req.dl_sap != 0x0806
+      && dlp->bind_req.dl_sap != 0x8035) {
+        printf("ne2k: Invalid SAP %x requested\n", dlp->bind_req.dl_sap);
+        ctl_blk = allocb(sizeof(dl_error_ack_t), BPRI_MED);
+        if (!ctl_blk) {
+            printf("ne2k: Cannot allocate error ack buffer for SAP %x\n", dlp->bind_req.dl_sap);
+            return;
+        }
+        ctl_blk->b_datap->db_type = M_PCPROTO;
+        bzero(ctl_blk->b_rptr, sizeof(dl_error_ack_t));
+        ((dl_error_ack_t *)ctl_blk->b_rptr)->dl_primitive = DL_ERROR_ACK;
+        ((dl_error_ack_t *)ctl_blk->b_rptr)->dl_error_primitive = DL_BIND_REQ;
+        ((dl_error_ack_t *)ctl_blk->b_rptr)->dl_errno = DL_BADSAP;
+        ctl_blk->b_wptr += sizeof(dl_error_ack_t);
+        qreply(q, ctl_blk);
+        return;
+    }
+
+    /* Save the SAP and change state to bound */
+    handle->sap = dlp->bind_req.dl_sap;
+    handle->state = DL_IDLE;
+
+    /* Send a DL_BIND_ACK message back to the user */
+    ctl_blk = allocb(DL_BIND_ACK_SIZE + 8, BPRI_MED);
+    if(!ctl_blk) {
+        cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+        return;
+    }
+    ctl_blk->b_datap->db_type = M_PCPROTO;
+    dlp = (union DL_primitives*)ctl_blk->b_rptr;
+
+    dlp->bind_ack.dl_primitive = DL_BIND_ACK;
+    dlp->bind_ack.dl_sap = handle->sap;
+    dlp->bind_ack.dl_addr_length = 8; /* MAC + SAP */
+    dlp->bind_ack.dl_addr_offset = sizeof(dl_bind_ack_t);
+
+    /* Add the MAC address and SAP to the end of the message */
+    bcopy(handle->dev->mac_addr, ctl_blk->b_rptr + sizeof(dl_bind_ack_t), 6);
+    ctl_blk->b_rptr[sizeof(dl_bind_ack_t) + 6] = (handle->sap >> 8) & 0xff;
+    ctl_blk->b_rptr[sizeof(dl_bind_ack_t) + 7] = handle->sap & 0xff;
+
+    ctl_blk->b_wptr += sizeof(dl_bind_ack_t) + 8;
+
+    qreply(q, ctl_blk);
+}
+
 static int process_proto(queue_t *q, mblk_t *blk)
 {
     union DL_primitives *dlp;
@@ -501,7 +571,7 @@ static int process_proto(queue_t *q, mblk_t *blk)
     dlp = (union DL_primitives*)blk->b_rptr;
     switch(dlp->dl_primitive) {
         case DL_BIND_REQ:
-            printf("DL_BIND_REQ asked\n");
+            process_dl_bind_req(q, blk);
             break;
         case DL_UNITDATA_REQ:
             printf("DL_UNITDATA_REQ asked\n");
@@ -509,9 +579,52 @@ static int process_proto(queue_t *q, mblk_t *blk)
         case DL_INFO_REQ:
             process_info_req(q, blk);
             break;
+        case DL_DETACH_REQ:
+        case DL_UNBIND_REQ:
+        {
+            mblk_t *ctrl_blk;
+            dl_ok_ack_t *dlp_ack;
+            struct ne2k_handle *handle;
+
+            ctrl_blk = allocb(sizeof(dl_ok_ack_t) + 8, BPRI_MED);
+
+            handle = (struct ne2k_handle*)q->q_ptr;
+            handle->state = DL_UNBOUND;
+            handle->sap = 0;
+            if(!ctrl_blk) {
+                cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+                break;
+            }
+            dlp_ack = (dl_ok_ack_t*)ctrl_blk->b_rptr;
+            bzero(dlp_ack, sizeof(dl_ok_ack_t));
+            ctrl_blk->b_datap->db_type = M_PCPROTO;
+            dlp_ack->dl_primitive = DL_OK_ACK;
+            dlp_ack->dl_correct_primitive = dlp->dl_primitive;
+            ctrl_blk->b_wptr += sizeof(dl_ok_ack_t);
+            qreply(q, ctrl_blk);
+            break;
+        }
         default:
-            printf("Unknown code %d asked\n", dlp->dl_primitive);
+            printf("ne2k: Unknown code %d asked\n", dlp->dl_primitive);
     }
+}
+
+static
+int process_ioctl(queue_t *q, mblk_t *blk)
+{
+    struct iocblk *iocp;
+    struct ne2k_handle *handle;
+
+    handle = (struct ne2k_handle*)q->q_ptr;
+    iocp = (struct iocblk*)blk->b_rptr;
+
+    switch(iocp->ioc_cmd) {
+        default:
+            printf("ne2k: Unknown ioctl 0x%x\n", iocp->ioc_cmd);
+            blk->b_datap->db_type = M_IOCNAK;
+            qreply(q, blk);
+    }
+    return 0;
 }
 
 int queuewsrv(queue_t *q)
@@ -527,14 +640,15 @@ int queuewsrv(queue_t *q)
                 process_proto(q, blk);
                 break;
             case M_IOCTL:
-                printf("ne2k: M_IOCTL received\n");
+                process_ioctl(q, blk);
+                /* IOCTL responses use the query message buffer, so don't free it */
+                continue;
             default:
-                blk->b_datap->db_type = M_IOCNAK;
-                qreply(q, blk);
-                return;
+                printf("ne2k: Unknown message %d\n", blk->b_datap->db_type);
+                break;
         }
+        freemsg(blk);
     }
-    freemsg(blk);
     return 0;
 }
 
@@ -564,6 +678,7 @@ mblk_t *mp;
             }
             break;
         default:
-            printf("ne2k: Unknown message %d", mp->b_datap->db_type);
+            printf("ne2k: Unknown message %d\n", mp->b_datap->db_type);
+            break;
     }
 }
