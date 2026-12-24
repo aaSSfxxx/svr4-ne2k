@@ -16,5 +16,8 @@ clean:
 	cd test; make clean
 
 srcfloppy: clean
-	rm -f out/sources.img
-	(find * -print | cpio -o; dd if=/dev/zero bs=4096 of=/dev/stdout) | dd if=/dev/stdin bs=1024 count=1200 of=out/sources.img iflag=fullblock
+	rm -f out/*
+	find * -print | cpio -o > /tmp/sources.cpio
+	truncate -s 1474560 out/sources.img
+	dd if=/tmp/sources.cpio of=out/sources.img conv=notrunc
+	rm /tmp/sources.cpio
