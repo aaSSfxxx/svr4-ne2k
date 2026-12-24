@@ -80,7 +80,7 @@ int ne2kdevflag = D_NEW;
 #define	INTR_COUNTERS	32
 #define INTR_RDC		64
 #define INTR_RESET		128
-
+#define TX_STARTPG      64
 #define RBUF_STARTPG	70
 #define RBUF_ENDPG		96
 
@@ -242,6 +242,80 @@ void read_packet(struct ne2k_device *dev, int len) {
         putq(h->queue, mb);
         count++;
     }
+}
+
+static
+void write_packet(struct ne2k_handle *handle, mblk_t *mb) {
+    int iobase, len, tx_len, i, oldlevel;
+    struct ne2k_device *dev = handle->dev;
+    unsigned char curpage;
+    dl_unitdata_req_t *dlp;
+    mblk_t *data_blk;
+    /* Sanity checks */
+    dlp = (dl_unitdata_req_t*)mb->b_rptr;
+    if(mb->b_datap->db_type != M_PROTO || dlp->dl_primitive != DL_UNITDATA_REQ) {
+        cmn_err(CE_WARN, "ne2k: Invalid message, must be M_PROTO with DL_UNITDATA_REQ");
+        return;
+    }
+    len = msgdsize(mb->b_cont);
+    if(len > 1500) {
+        cmn_err(CE_WARN, "ne2k: Packet too big (%d bytes) to send !", len);
+        return;
+    }
+
+    tx_len = len + 14;
+    if(tx_len < 60) {
+        tx_len = 60;
+    }
+
+    oldlevel = splstr();
+    iobase = dev->io_base;
+
+    /* Wait for transmission to complete */
+    while(inb(iobase + COMMAND) & CMD_TRANSMIT);
+
+    /* Configure transmission */
+    outb(iobase, CMD_PAGE0 | CMD_START | CMD_NODMA);
+    outb(iobase + ISR, INTR_RDC);
+    outb(iobase + RSARHI, TX_STARTPG);
+    outb(iobase + RSARLO, 0);
+    outb(iobase + RCNTHI, tx_len >> 8);
+    outb(iobase + RCNTLO, tx_len & 0xff);
+    outb(iobase, CMD_PAGE0 | CMD_START | CMD_RWRITE | CMD_NODMA);
+
+    /* Write destination address */
+    for(i = 0; i < 6; i++) {
+        outb(iobase + 0x10, mb->b_rptr[dlp->dl_dest_addr_offset + i]);
+    }
+    /* Write source address */
+    for(i = 0; i < 6; i++) {
+        outb(iobase + 0x10, dev->mac_addr[i]);
+    }
+    /* Write SAP in big endian */
+    outb(iobase + 0x10, (handle->sap >> 8) & 0xff);
+    outb(iobase + 0x10, handle->sap & 0xff);
+    /* Write the M_DATA associated packet and associated buffers */
+    data_blk = mb->b_cont;
+    while(data_blk) {
+        for(i = 0; i < data_blk->b_wptr - data_blk->b_rptr; i++) {
+            outb(iobase + 0x10, data_blk->b_rptr[i]);
+        }
+        data_blk = data_blk->b_cont;
+    }
+    for(i = len + 14; i < tx_len; i++) {
+        outb(iobase + 0x10, 0);
+    }
+    /* Wait for remote DMA to complete */
+    while((inb(iobase + ISR) & INTR_RDC) == 0);
+    outb(iobase + ISR, INTR_RDC);
+
+    /* Trigger transmission */
+    outb(iobase + TPSR, TX_STARTPG);
+    outb(iobase + TCNTLO, tx_len & 0xff);
+    outb(iobase + TCNTHI, tx_len >> 8);
+    outb(iobase, CMD_PAGE0 | CMD_START | CMD_TRANSMIT | CMD_NODMA);
+
+    splx(oldlevel);
 }
 
 static
@@ -442,6 +516,18 @@ int queuersrv(queue_t *q)
     return 0;
 }
 
+static
+void process_unitdata_req(queue_t *q, mblk_t *blk)
+{
+    struct ne2k_handle *handle;
+    mblk_t *ctl_blk;
+    handle = (struct ne2k_handle*)q->q_ptr;
+    if(handle->state != DL_IDLE) {
+        cmn_err(CE_WARN, "ne2k: Received DL_UNITDATA_REQ on unbound handle");
+        return;
+    }
+    write_packet(handle, blk);
+}
 /**
  * Processes a DLPI information request (DL_INFO_REQ)
  */
@@ -520,10 +606,10 @@ void process_dl_bind_req(queue_t *q, mblk_t *blk)
       dlp->bind_req.dl_sap != 0x0800
       && dlp->bind_req.dl_sap != 0x0806
       && dlp->bind_req.dl_sap != 0x8035) {
-        printf("ne2k: Invalid SAP %x requested\n", dlp->bind_req.dl_sap);
+        cmn_err(CE_WARN, "ne2k: Invalid SAP %x requested", dlp->bind_req.dl_sap);
         ctl_blk = allocb(sizeof(dl_error_ack_t), BPRI_MED);
         if (!ctl_blk) {
-            printf("ne2k: Cannot allocate error ack buffer for SAP %x\n", dlp->bind_req.dl_sap);
+            cmn_err(CE_WARN, "ne2k: Cannot allocate error ack buffer for SAP %x", dlp->bind_req.dl_sap);
             return;
         }
         ctl_blk->b_datap->db_type = M_PCPROTO;
@@ -574,7 +660,7 @@ static int process_proto(queue_t *q, mblk_t *blk)
             process_dl_bind_req(q, blk);
             break;
         case DL_UNITDATA_REQ:
-            printf("DL_UNITDATA_REQ asked\n");
+            process_unitdata_req(q, blk);
             break;
         case DL_INFO_REQ:
             process_info_req(q, blk);
@@ -605,7 +691,7 @@ static int process_proto(queue_t *q, mblk_t *blk)
             break;
         }
         default:
-            printf("ne2k: Unknown code %d asked\n", dlp->dl_primitive);
+            cmn_err(CE_WARN, "ne2k: Unknown code %d asked\n", dlp->dl_primitive);
     }
 }
 
@@ -620,7 +706,7 @@ int process_ioctl(queue_t *q, mblk_t *blk)
 
     switch(iocp->ioc_cmd) {
         default:
-            printf("ne2k: Unknown ioctl 0x%x\n", iocp->ioc_cmd);
+            cmn_err(CE_WARN, "ne2k: Unknown ioctl 0x%x\n", iocp->ioc_cmd);
             blk->b_datap->db_type = M_IOCNAK;
             qreply(q, blk);
     }
@@ -644,7 +730,7 @@ int queuewsrv(queue_t *q)
                 /* IOCTL responses use the query message buffer, so don't free it */
                 continue;
             default:
-                printf("ne2k: Unknown message %d\n", blk->b_datap->db_type);
+                cmn_err(CE_WARN, "ne2k: Unknown message %d\n", blk->b_datap->db_type);
                 break;
         }
         freemsg(blk);
@@ -678,7 +764,7 @@ mblk_t *mp;
             }
             break;
         default:
-            printf("ne2k: Unknown message %d\n", mp->b_datap->db_type);
+            cmn_err(CE_WARN, "ne2k: Unknown message %d\n", mp->b_datap->db_type);
             break;
     }
 }
