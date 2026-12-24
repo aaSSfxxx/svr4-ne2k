@@ -212,7 +212,7 @@ void read_packet(struct ne2k_device *dev, int len) {
 
     DBGPRINT(("Get packet of %d bytes\n", len));
     if(len > 2048) {
-        cmn_err(CE_WARN, "Packet too big (%d bytes) received !", len);
+        cmn_err(CE_WARN, "!Packet too big (%d bytes) received !", len);
         return;
     }
     iobase = dev->io_base;
@@ -233,7 +233,7 @@ void read_packet(struct ne2k_device *dev, int len) {
         
         mb = allocb(len, BPRI_MED);
         if(mb == NULL) {
-            cmn_err(CE_WARN, "ne2k: Not enough memory to allocate transmit buffer");
+            cmn_err(CE_WARN, "!ne2k: Not enough memory to allocate transmit buffer");
             return;
         }
         bcopy(buf, mb->b_wptr, len);
@@ -254,12 +254,12 @@ void write_packet(struct ne2k_handle *handle, mblk_t *mb) {
     /* Sanity checks */
     dlp = (dl_unitdata_req_t*)mb->b_rptr;
     if(mb->b_datap->db_type != M_PROTO || dlp->dl_primitive != DL_UNITDATA_REQ) {
-        cmn_err(CE_WARN, "ne2k: Invalid message, must be M_PROTO with DL_UNITDATA_REQ");
+        cmn_err(CE_WARN, "!ne2k: Invalid message, must be M_PROTO with DL_UNITDATA_REQ");
         return;
     }
     len = msgdsize(mb->b_cont);
     if(len > 1500) {
-        cmn_err(CE_WARN, "ne2k: Packet too big (%d bytes) to send !", len);
+        cmn_err(CE_WARN, "!ne2k: Packet too big (%d bytes) to send !", len);
         return;
     }
 
@@ -343,7 +343,7 @@ void handle_rx_pkt(struct ne2k_device *dev) {
             rsr, curpage, next, len-4, inb(iobase + BNDRY),
             dev->curpage));
         if(next == 0xff) {
-            cmn_err(CE_WARN, "ne2k: Invalid next ! Marking card invalid\n");
+            cmn_err(CE_WARN, "!ne2k: Invalid next ! Marking card invalid");
             dev->is_valid = 0;
             break;
         }
@@ -481,16 +481,19 @@ int queuersrv(queue_t *q)
         }
 
         if(handle->state != DL_IDLE) {
-            cmn_err(CE_WARN, "ne2k: Received packet on unbound handle");
+            cmn_err(CE_WARN, "!ne2k: Received packet on unbound handle");
+            freemsg(blk);
             continue;
         }
         sap_net = blk->b_rptr[12] << 8 | blk->b_rptr[13];
         if(sap_net != handle->sap) {
+            freemsg(blk);
             continue;
         }
         ctl_blk = allocb(DL_UNITDATA_IND_SIZE + 2*6, BPRI_MED);
         if(!ctl_blk) {
-            cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+            cmn_err(CE_WARN, "!ne2k: Couldn't allocate buffer for control packet");
+            freemsg(blk);
             continue;
         }
         ctl_blk->b_datap->db_type = M_PROTO;
@@ -523,7 +526,7 @@ void process_unitdata_req(queue_t *q, mblk_t *blk)
     mblk_t *ctl_blk;
     handle = (struct ne2k_handle*)q->q_ptr;
     if(handle->state != DL_IDLE) {
-        cmn_err(CE_WARN, "ne2k: Received DL_UNITDATA_REQ on unbound handle");
+        cmn_err(CE_WARN, "!ne2k: Received DL_UNITDATA_REQ on unbound handle");
         return;
     }
     write_packet(handle, blk);
@@ -546,7 +549,7 @@ void process_info_req(queue_t *q, mblk_t *blk)
 
     ctl_blk = allocb(size, BPRI_MED);
     if(!ctl_blk) {
-        cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+        cmn_err(CE_WARN, "!ne2k: Couldn't allocate buffer for control packet");
         return;
     }
     ctl_blk->b_datap->db_type = M_PCPROTO;
@@ -606,10 +609,10 @@ void process_dl_bind_req(queue_t *q, mblk_t *blk)
       dlp->bind_req.dl_sap != 0x0800
       && dlp->bind_req.dl_sap != 0x0806
       && dlp->bind_req.dl_sap != 0x8035) {
-        cmn_err(CE_WARN, "ne2k: Invalid SAP %x requested", dlp->bind_req.dl_sap);
+        cmn_err(CE_WARN, "!ne2k: Invalid SAP %x requested", dlp->bind_req.dl_sap);
         ctl_blk = allocb(sizeof(dl_error_ack_t), BPRI_MED);
         if (!ctl_blk) {
-            cmn_err(CE_WARN, "ne2k: Cannot allocate error ack buffer for SAP %x", dlp->bind_req.dl_sap);
+            cmn_err(CE_WARN, "!ne2k: Cannot allocate error ack buffer for SAP %x", dlp->bind_req.dl_sap);
             return;
         }
         ctl_blk->b_datap->db_type = M_PCPROTO;
@@ -629,7 +632,7 @@ void process_dl_bind_req(queue_t *q, mblk_t *blk)
     /* Send a DL_BIND_ACK message back to the user */
     ctl_blk = allocb(DL_BIND_ACK_SIZE + 8, BPRI_MED);
     if(!ctl_blk) {
-        cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+        cmn_err(CE_WARN, "!ne2k: Couldn't allocate buffer for control packet");
         return;
     }
     ctl_blk->b_datap->db_type = M_PCPROTO;
@@ -678,7 +681,7 @@ static int process_proto(queue_t *q, mblk_t *blk)
             handle->state = DL_UNBOUND;
             handle->sap = 0;
             if(!ctrl_blk) {
-                cmn_err(CE_WARN, "Couldn't allocate buffer for control packet");
+                cmn_err(CE_WARN, "!ne2k: Couldn't allocate buffer for control packet");
                 break;
             }
             dlp_ack = (dl_ok_ack_t*)ctrl_blk->b_rptr;
@@ -691,7 +694,7 @@ static int process_proto(queue_t *q, mblk_t *blk)
             break;
         }
         default:
-            cmn_err(CE_WARN, "ne2k: Unknown code %d asked\n", dlp->dl_primitive);
+            cmn_err(CE_WARN, "!ne2k: Unknown code %d asked", dlp->dl_primitive);
     }
 }
 
@@ -706,7 +709,7 @@ int process_ioctl(queue_t *q, mblk_t *blk)
 
     switch(iocp->ioc_cmd) {
         default:
-            cmn_err(CE_WARN, "ne2k: Unknown ioctl 0x%x\n", iocp->ioc_cmd);
+            cmn_err(CE_WARN, "!ne2k: Unknown ioctl 0x%x", iocp->ioc_cmd);
             blk->b_datap->db_type = M_IOCNAK;
             qreply(q, blk);
     }
@@ -730,7 +733,7 @@ int queuewsrv(queue_t *q)
                 /* IOCTL responses use the query message buffer, so don't free it */
                 continue;
             default:
-                cmn_err(CE_WARN, "ne2k: Unknown message %d\n", blk->b_datap->db_type);
+                cmn_err(CE_WARN, "!ne2k: Unknown message %d", blk->b_datap->db_type);
                 break;
         }
         freemsg(blk);
@@ -764,7 +767,7 @@ mblk_t *mp;
             }
             break;
         default:
-            cmn_err(CE_WARN, "ne2k: Unknown message %d\n", mp->b_datap->db_type);
+            cmn_err(CE_WARN, "!ne2k: Unknown message %d", mp->b_datap->db_type);
             break;
     }
 }
